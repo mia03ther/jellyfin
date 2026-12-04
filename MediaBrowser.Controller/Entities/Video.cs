@@ -548,10 +548,10 @@ namespace MediaBrowser.Controller.Entities
 
             if (IsStacked)
             {
-                var tasks = AdditionalParts
-                    .Select(i => RefreshMetadataForOwnedVideo(options, true, i, typeof(Video), cancellationToken));
-
-                await Task.WhenAll(tasks).ConfigureAwait(false);
+                await RefreshOwnedVideosAsync(
+                    AdditionalParts,
+                    (path, _) => RefreshMetadataForOwnedVideo(options, true, path, typeof(Video), cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
             }
 
             // Must have a parent to have additional parts or alternate versions
@@ -561,10 +561,10 @@ namespace MediaBrowser.Controller.Entities
             {
                 // Check if LinkedChildren are in sync before processing
                 var existingVersionCount = LibraryManager.GetLocalAlternateVersionIds(this).Count();
-                var tasks = LocalAlternateVersions
-                    .Select(i => RefreshMetadataForVersions(options, false, i, cancellationToken));
-
-                await Task.WhenAll(tasks).ConfigureAwait(false);
+                await RefreshOwnedVideosAsync(
+                    LocalAlternateVersions,
+                    (path, _) => RefreshMetadataForVersions(options, false, path, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
 
                 if (existingVersionCount != LocalAlternateVersions.Length)
                 {
@@ -573,6 +573,36 @@ namespace MediaBrowser.Controller.Entities
             }
 
             return hasChanges;
+        }
+
+        /// <summary>
+        /// Refreshes a set of owned videos (stacked parts or alternate versions), bounding
+        /// how many run at once through the shared library scheduler
+        /// (<see cref="Folder.LimitedConcurrencyLibraryScheduler"/>), which honors the
+        /// <c>LibraryScanFanoutConcurrency</c> setting. These were previously all started
+        /// at once with <see cref="Task.WhenAll"/>, so refreshing a video with many
+        /// alternate versions ran one ffprobe process per version at the same time and
+        /// could exhaust server memory.
+        /// </summary>
+        /// <param name="paths">The paths of the owned videos to refresh.</param>
+        /// <param name="refresh">The refresh work to run for each path.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>A task that finishes when all of the videos have been refreshed.</returns>
+        private static async Task RefreshOwnedVideosAsync(
+            string[] paths,
+            Func<string, IProgress<double>, Task> refresh,
+            CancellationToken cancellationToken)
+        {
+            var scheduler = Folder.LimitedConcurrencyLibraryScheduler;
+            if (scheduler is null)
+            {
+                // The host wires the scheduler up at startup; fall back to the previous
+                // unbounded fan-out only when it is not available (e.g. in unit tests).
+                await Task.WhenAll(paths.Select(path => refresh(path, new Progress<double>()))).ConfigureAwait(false);
+                return;
+            }
+
+            await scheduler.Enqueue(paths, refresh, new Progress<double>(), cancellationToken).ConfigureAwait(false);
         }
 
         private async Task RefreshMetadataForVersions(

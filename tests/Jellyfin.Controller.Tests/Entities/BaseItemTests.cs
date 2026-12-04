@@ -13,6 +13,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.LibraryTaskScheduler;
 using MediaBrowser.Controller.LiveTv;
 using MediaBrowser.Controller.MediaSegments;
 using MediaBrowser.Controller.Providers;
@@ -542,6 +543,72 @@ public class BaseItemTests
         libraryManager.Verify(
             x => x.FindExtras(episode, It.IsAny<IReadOnlyList<FileSystemMetadata>>(), It.IsAny<IDirectoryService>()),
             expectSearch ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task RefreshedOwnedItems_VideoWithManyAlternateVersions_UsesLibraryScheduler()
+    {
+        // Refreshing a video with many alternate versions used to start a refresh for
+        // every version at once (Task.WhenAll), so one ffprobe process ran per version
+        // and a large version group could exhaust server memory. The refreshes must go
+        // through the shared library scheduler, which bounds the fan-out with
+        // LibraryScanFanoutConcurrency.
+        var previousScheduler = Folder.LimitedConcurrencyLibraryScheduler;
+        try
+        {
+            var scheduler = new Mock<ILimitedConcurrencyLibraryScheduler>();
+            string[]? enqueuedPaths = null;
+            scheduler.Setup(s => s.Enqueue(
+                    It.IsAny<string[]>(),
+                    It.IsAny<Func<string, IProgress<double>, Task>>(),
+                    It.IsAny<IProgress<double>>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<string[], Func<string, IProgress<double>, Task>, IProgress<double>, CancellationToken>(
+                    (paths, _, _, _) => enqueuedPaths = paths)
+                .Returns(Task.CompletedTask);
+            Folder.LimitedConcurrencyLibraryScheduler = scheduler.Object;
+
+            var video = new Video
+            {
+                Id = Guid.NewGuid(),
+                ParentId = Guid.NewGuid(),
+                Path = "/Movies/Movie/Movie.mkv",
+                LocalAlternateVersions =
+                [
+                    "/Movies/Movie/Movie - 1080p.mkv",
+                    "/Movies/Movie/Movie - 4K.mkv",
+                    "/Movies/Movie/Movie - 720p.mkv"
+                ]
+            };
+
+            var mediaSourceManager = new Mock<IMediaSourceManager>();
+            mediaSourceManager.Setup(x => x.GetPathProtocol(It.IsAny<string>())).Returns(MediaProtocol.File);
+            BaseItem.MediaSourceManager = mediaSourceManager.Object;
+
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem.Setup(x => x.FileExists(It.IsAny<string>())).Returns(true);
+            BaseItem.FileSystem = fileSystem.Object;
+
+            var libraryManager = new Mock<ILibraryManager>();
+            libraryManager.Setup(x => x.GetItemList(It.IsAny<InternalItemsQuery>())).Returns(Array.Empty<BaseItem>());
+            libraryManager.Setup(x => x.FindExtras(It.IsAny<BaseItem>(), It.IsAny<IReadOnlyList<FileSystemMetadata>>(), It.IsAny<IDirectoryService>()))
+                .Returns(Array.Empty<BaseItem>());
+            libraryManager.Setup(x => x.GetLocalAlternateVersionIds(It.IsAny<Video>())).Returns(Array.Empty<Guid>());
+            BaseItem.LibraryManager = libraryManager.Object;
+
+            var method = typeof(Video).GetMethod("RefreshedOwnedItems", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(method);
+
+            var options = new MetadataRefreshOptions(Mock.Of<IDirectoryService>());
+            await (Task<bool>)method!.Invoke(video, [options, Array.Empty<FileSystemMetadata>(), CancellationToken.None])!;
+
+            Assert.NotNull(enqueuedPaths);
+            Assert.Equal(video.LocalAlternateVersions, enqueuedPaths);
+        }
+        finally
+        {
+            Folder.LimitedConcurrencyLibraryScheduler = previousScheduler;
+        }
     }
 
     private static (Video Primary, Video Alt1, Video Alt2) SetupVersionGroup()
