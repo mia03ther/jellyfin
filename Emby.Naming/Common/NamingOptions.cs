@@ -439,7 +439,13 @@ namespace Emby.Naming.Common
                 },
 
                 // "1-12 episode title"
-                new EpisodeExpression("([0-9]+)-([0-9]+)"),
+                // The pair must be a standalone token inside the file name:
+                // digits glued to letters (e.g. "O1-5QQ" in a folder name like
+                // "UCK7tptUDHh-RYDsdxO1-5QQ") are not a season-episode marker,
+                // and the match must not come from a parent folder name either.
+                // Without this guard every file in such a folder is read as
+                // the same episode (e.g. S01E05) and grouped as versions of it.
+                new EpisodeExpression(@"(?:.*[\\\/])?[^\\\/]*?(?<![0-9A-Za-z])([0-9]+)-([0-9]+)(?![0-9A-Za-z])"),
 
                 // "01 - blah.avi", "01-blah.avi"
                 new EpisodeExpression(@".*(\\|\/)(?<epnumber>[0-9]{1,3})(-(?<endingepnumber>[0-9]{2,3}))*\s?-\s?[^\\\/]*$")

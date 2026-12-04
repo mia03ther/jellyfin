@@ -51,6 +51,8 @@ namespace Jellyfin.Naming.Tests.TV
         [InlineData("Season 2009/Elementary - S2009E23-E24-E26 - The Woman.mp4", 2009)]
         [InlineData("Season 2009/S2009E23-E24-E26 - The Woman.mp4", 2009)]
         [InlineData("Series/1-12 - The Woman.mp4", 1)]
+        [InlineData("/TV/UCK7tptUDHh-RYDsdxO1-5QQ/dQw4w9WgXcQ.mp4", null)] // #18825: "1-5" inside a folder name is not S01E05
+        [InlineData("/TV/UCZYTClx2T1of7BRZ86-8fow/abc123XYZ12.mp4", null)] // #18825: "86-8" inside a folder name is not S86E08
         [InlineData("Running Man/Running Man S2017E368.mkv", 2017)]
         [InlineData("Case Closed (1996-2007)/Case Closed - 317.mkv", null)]
         // TODO: [InlineData(@"Seinfeld/Seinfeld 0807 The Checks.avi", 8)]

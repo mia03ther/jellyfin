@@ -83,6 +83,10 @@ namespace Jellyfin.Naming.Tests.TV
         [InlineData("Case Closed (1996-2007)/Case Closed - 317.mkv", 317)] // triple digit episode number
         [InlineData("Season 2/Hunter X Hunter - 101.mkv", 101)] // triple digit episode number without brackets
         [InlineData("Season 1/Show Name - 1234 [720p].mkv", 1234)] // four digit episode number with quality tag
+        [InlineData("Series/1-12 - The Woman.mp4", 12)] // "1-12 episode title" still parses
+        [InlineData("/TV/UCK7tptUDHh-RYDsdxO1-5QQ/dQw4w9WgXcQ.mp4", null)] // #18825: "1-5" inside a folder name is not S01E05
+        [InlineData("/TV/UCZYTClx2T1of7BRZ86-8fow/abc123XYZ12.mp4", null)] // #18825: "86-8" inside a folder name is not S86E08
+        [InlineData("/TV/UCK7tptUDHh-RYDsdxO1-5QQ.mp4", null)] // #18825: same for the parent-folder fallback path
         // TODO: [InlineData("Season 2/16 12 Some Title.avi", 16)]
         // TODO: [InlineData("Season 4/Uchuu.Senkan.Yamato.2199.E03.avi", 3)]
         // TODO: [InlineData("Season 2/7 12 Angry Men.avi", 7)]
