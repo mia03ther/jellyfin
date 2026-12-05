@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.Net;
 using Jellyfin.Networking.Manager;
 using MediaBrowser.Common.Net;
+using MediaBrowser.Model.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -63,6 +65,84 @@ namespace Jellyfin.Networking.Tests
             using var networkManager = new NetworkManager(NetworkParseTests.GetMockConfig(conf), startupConf.Object, new NullLogger<NetworkManager>());
 
             Assert.False(networkManager.IsInLocalNetwork(ip));
+        }
+
+        /// <summary>
+        /// Checks that a bind address matching no local interface falls back to all interfaces instead of an empty list.
+        /// </summary>
+        /// <param name="bindAddress">The configured bind address.</param>
+        [Theory]
+        [InlineData("0.0.0.0")]
+        [InlineData("192.168.99.99")]
+        public void FilterBindSettings_NoMatchingBindAddress_FallsBackToAllInterfaces(string bindAddress)
+        {
+            var interfaces = new List<IPData>
+            {
+                new(IPAddress.Parse("192.168.1.10"), new IPNetwork(IPAddress.Parse("192.168.1.10"), 24), "eth0"),
+                new(IPAddress.Parse("10.0.0.5"), new IPNetwork(IPAddress.Parse("10.0.0.5"), 8), "eth1")
+            };
+
+            var config = new NetworkConfiguration
+            {
+                LocalNetworkAddresses = new[] { bindAddress },
+                EnableIPv4 = true,
+                EnableIPv6 = false
+            };
+
+            var result = NetworkManager.FilterBindSettings(NullLogger.Instance, config, interfaces, true, false);
+
+            Assert.Equal(2, result.Count);
+            Assert.Contains(result, i => i.Address.Equals(IPAddress.Parse("192.168.1.10")));
+            Assert.Contains(result, i => i.Address.Equals(IPAddress.Parse("10.0.0.5")));
+        }
+
+        /// <summary>
+        /// Checks that a bind address matching a local interface still filters the list.
+        /// </summary>
+        [Fact]
+        public void FilterBindSettings_MatchingBindAddress_FiltersInterfaces()
+        {
+            var interfaces = new List<IPData>
+            {
+                new(IPAddress.Parse("192.168.1.10"), new IPNetwork(IPAddress.Parse("192.168.1.10"), 24), "eth0"),
+                new(IPAddress.Parse("10.0.0.5"), new IPNetwork(IPAddress.Parse("10.0.0.5"), 8), "eth1")
+            };
+
+            var config = new NetworkConfiguration
+            {
+                LocalNetworkAddresses = new[] { "192.168.1.10" },
+                EnableIPv4 = true,
+                EnableIPv6 = false
+            };
+
+            var result = NetworkManager.FilterBindSettings(NullLogger.Instance, config, interfaces, true, false);
+
+            Assert.Single(result);
+            Assert.Equal(IPAddress.Parse("192.168.1.10"), result[0].Address);
+        }
+
+        /// <summary>
+        /// Checks that binding to loopback still yields the loopback interface.
+        /// </summary>
+        [Fact]
+        public void FilterBindSettings_LoopbackBindAddress_AddsLoopback()
+        {
+            var interfaces = new List<IPData>
+            {
+                new(IPAddress.Parse("192.168.1.10"), new IPNetwork(IPAddress.Parse("192.168.1.10"), 24), "eth0")
+            };
+
+            var config = new NetworkConfiguration
+            {
+                LocalNetworkAddresses = new[] { "127.0.0.1" },
+                EnableIPv4 = true,
+                EnableIPv6 = false
+            };
+
+            var result = NetworkManager.FilterBindSettings(NullLogger.Instance, config, interfaces, true, false);
+
+            Assert.Single(result);
+            Assert.Equal(IPAddress.Loopback, result[0].Address);
         }
     }
 }

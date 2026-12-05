@@ -356,19 +356,20 @@ public class NetworkManager : INetworkManager, IDisposable
     {
         lock (_initLock)
         {
-            _interfaces = FilterBindSettings(config, _interfaces, IsIPv4Enabled, IsIPv6Enabled).ToList();
+            _interfaces = FilterBindSettings(_logger, config, _interfaces, IsIPv4Enabled, IsIPv6Enabled).ToList();
         }
     }
 
     /// <summary>
     /// Filters a list of bind addresses and exclusions on available interfaces.
     /// </summary>
+    /// <param name="logger">The logger to diagnose unusable bind addresses with.</param>
     /// <param name="config">The network config to be filtered by.</param>
     /// <param name="interfaces">A list of possible interfaces to be filtered.</param>
     /// <param name="isIPv4Enabled">If true evaluates IPV4 type ip addresses.</param>
     /// <param name="isIPv6Enabled">If true evaluates IPV6 type ip addresses.</param>
-    /// <returns>A list of all locally known up addresses and submasks that are to be considered usable.</returns>
-    public static IReadOnlyList<IPData> FilterBindSettings(NetworkConfiguration config, IList<IPData> interfaces, bool isIPv4Enabled, bool isIPv6Enabled)
+    /// <returns>A list of all locally known up addresses and submasks that are to be considered usable. If none of the configured bind addresses matched a local interface, all available interfaces are returned instead of an empty list.</returns>
+    public static IReadOnlyList<IPData> FilterBindSettings(ILogger logger, NetworkConfiguration config, IList<IPData> interfaces, bool isIPv4Enabled, bool isIPv6Enabled)
     {
         // Respect explicit bind addresses
         var localNetworkAddresses = config.LocalNetworkAddresses;
@@ -381,16 +382,37 @@ public class NetworkManager : INetworkManager, IDisposable
                         .FirstOrDefault() ?? IPAddress.None))
                 .Where(x => x != IPAddress.None)
                 .ToHashSet();
-            interfaces = interfaces.Where(x => bindAddresses.Contains(x.Address)).ToList();
+            var filteredInterfaces = interfaces.Where(x => bindAddresses.Contains(x.Address)).ToList();
 
-            if (bindAddresses.Contains(IPAddress.Loopback) && !interfaces.Any(i => i.Address.Equals(IPAddress.Loopback)))
+            if (bindAddresses.Contains(IPAddress.Loopback) && !filteredInterfaces.Any(i => i.Address.Equals(IPAddress.Loopback)))
             {
-                interfaces.Add(new IPData(IPAddress.Loopback, NetworkConstants.IPv4RFC5735Loopback, "lo"));
+                filteredInterfaces.Add(new IPData(IPAddress.Loopback, NetworkConstants.IPv4RFC5735Loopback, "lo"));
             }
 
-            if (bindAddresses.Contains(IPAddress.IPv6Loopback) && !interfaces.Any(i => i.Address.Equals(IPAddress.IPv6Loopback)))
+            if (bindAddresses.Contains(IPAddress.IPv6Loopback) && !filteredInterfaces.Any(i => i.Address.Equals(IPAddress.IPv6Loopback)))
             {
-                interfaces.Add(new IPData(IPAddress.IPv6Loopback, NetworkConstants.IPv6RFC4291Loopback, "lo"));
+                filteredInterfaces.Add(new IPData(IPAddress.IPv6Loopback, NetworkConstants.IPv6RFC4291Loopback, "lo"));
+            }
+
+            if (filteredInterfaces.Count == 0)
+            {
+                // None of the configured bind addresses matched a local interface
+                // (e.g. the wildcard 0.0.0.0, which is not an interface address,
+                // or an address that stopped existing after a DHCP change or an
+                // interface rename). Fall back to all available interfaces instead
+                // of running with an empty list, which would resolve every smart
+                // API URL to loopback. Diagnosed once here, not once per request.
+                logger.LogWarning(
+                    "None of the configured bind addresses ({BindAddresses}) matched a local interface. Falling back to all available interfaces.",
+                    string.Join(", ", localNetworkAddresses));
+
+                // Keep the unfiltered list, copied so the filters below don't
+                // mutate the caller's list in place.
+                interfaces = interfaces.ToList();
+            }
+            else
+            {
+                interfaces = filteredInterfaces;
             }
         }
 
@@ -936,7 +958,10 @@ public class NetworkManager : INetworkManager, IDisposable
                 result = IsIPv4Enabled ? "127.0.0.1" : "::1";
             }
 
-            _logger.LogWarning("{Source}: Only loopback {Result} returned, using that as bind address.", source, result);
+            // The loopback fallback is diagnosed once when the bind settings are
+            // applied, so only log it here at debug level instead of warning
+            // on every request that resolves a bind address.
+            _logger.LogDebug("{Source}: Only loopback {Result} returned, using that as bind address.", source, result);
             return result;
         }
 
