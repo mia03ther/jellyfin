@@ -159,6 +159,24 @@ namespace Jellyfin.MediaEncoding.Tests.Probing
         }
 
         [Fact]
+        public void GetMediaInfo_MvHevcDoviProfile20_Success()
+        {
+            var bytes = File.ReadAllBytes("Test Data/Probing/video_metadata_mvhevc_dv20.json");
+            var internalMediaInfoResult = JsonSerializer.Deserialize<InternalMediaInfoResult>(bytes, _jsonOptions);
+            MediaInfo res = _probeResultNormalizer.GetMediaInfo(internalMediaInfoResult, VideoType.VideoFile, false, "Test Data/Probing/video_metadata_mvhevc_dv20.mkv", MediaProtocol.File);
+
+            Assert.NotNull(res.VideoStream);
+            Assert.Equal("hevc", res.VideoStream.Codec);
+            Assert.Equal("dvh1", res.VideoStream.CodecTag);
+            Assert.Equal(20, res.VideoStream.DvProfile);
+            Assert.Equal(8, res.VideoStream.DvLevel);
+            Assert.Equal(VideoRange.HDR, res.VideoStream.VideoRange);
+            Assert.Equal(VideoRangeType.DOVI, res.VideoStream.VideoRangeType);
+            Assert.Equal("Dolby Vision Profile 20", res.VideoStream.VideoDoViTitle);
+            Assert.Equal(Video3DFormat.MVC, res.Video3DFormat);
+        }
+
+        [Fact]
         public void GetMediaInfo_Mp4MetaData_Success()
         {
             var bytes = File.ReadAllBytes("Test Data/Probing/video_mp4_metadata.json");

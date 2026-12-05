@@ -73,6 +73,8 @@ public class MediaStreamVideoRangeTests
     [Theory]
     [InlineData(5, 0, null, VideoRange.HDR, VideoRangeType.DOVI)]
     [InlineData(10, 0, null, VideoRange.HDR, VideoRangeType.DOVI)]
+    [InlineData(20, 0, null, VideoRange.HDR, VideoRangeType.DOVI)]
+    [InlineData(20, 0, "smpte2084", VideoRange.HDR, VideoRangeType.DOVI)]
     [InlineData(8, 2, "bt709", VideoRange.SDR, VideoRangeType.DOVIWithSDR)]
     [InlineData(10, 2, "bt709", VideoRange.SDR, VideoRangeType.DOVIWithSDR)]
     public void GetVideoColorRange_OtherDoviProfiles_PreservesClassification(
@@ -81,6 +83,14 @@ public class MediaStreamVideoRangeTests
         var stream = CreateDovi(profile, compatibilityId, "bt709", transfer, "bt709", false);
 
         Assert.Equal((range, rangeType), stream.GetVideoColorRange());
+    }
+
+    [Fact]
+    public void VideoDoViTitle_Profile20_ReturnsTitle()
+    {
+        var stream = CreateDovi(20, 0, "bt709", null, "bt709", false);
+
+        Assert.Equal("Dolby Vision Profile 20", stream.VideoDoViTitle);
     }
 
     [Theory]

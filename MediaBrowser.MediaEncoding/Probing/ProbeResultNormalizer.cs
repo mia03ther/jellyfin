@@ -251,6 +251,15 @@ namespace MediaBrowser.MediaEncoding.Probing
                 {
                     info.Video3DFormat = Video3DFormat.FullSideBySide;
                 }
+                // MV-HEVC (Dolby Vision Profile 20) streams carry two views in a
+                // single multilayer stream instead of a stereo_mode tag. ffprobe
+                // reports these with a DOVI configuration record (dv_profile 20)
+                // and/or the "multilayer" disposition flag.
+                else if (info.VideoStream?.DvProfile == 20
+                         || data.Streams?.FirstOrDefault(s => s.CodecType == CodecType.Video)?.Disposition?.GetValueOrDefault("multilayer") == 1)
+                {
+                    info.Video3DFormat = Video3DFormat.MVC;
+                }
 
                 foreach (var mediaStream in info.MediaStreams)
                 {

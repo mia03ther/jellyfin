@@ -205,7 +205,8 @@ namespace MediaBrowser.Model.Entities
                         || dvProfile == 7
                         || dvProfile == 8
                         || dvProfile == 9
-                        || dvProfile == 10))
+                        || dvProfile == 10
+                        || dvProfile == 20))
                 {
                     var title = "Dolby Vision Profile " + dvProfile;
 
@@ -845,7 +846,7 @@ namespace MediaBrowser.Model.Entities
             var blPresentFlag = BlPresentFlag == 1;
             var dvBlCompatId = DvBlSignalCompatibilityId;
 
-            var isDoViProfile = dvProfile is 5 or 7 or 8 or 10;
+            var isDoViProfile = dvProfile is 5 or 7 or 8 or 10 or 20;
             var isDoViFlag = rpuPresentFlag && blPresentFlag && dvBlCompatId is 0 or 1 or 4 or 2 or 6;
 
             if ((isDoViProfile && isDoViFlag)
@@ -856,7 +857,9 @@ namespace MediaBrowser.Model.Entities
             {
                 var dvRangeSet = dvProfile switch
                 {
-                    5 => (VideoRange.HDR, VideoRangeType.DOVI),
+                    // Profile 20 is the MV-HEVC profile: single-layer BL + RPU,
+                    // PQ, no BL compatibility (like profile 5).
+                    5 or 20 => (VideoRange.HDR, VideoRangeType.DOVI),
                     8 => dvBlCompatId switch
                     {
                         1 => (VideoRange.HDR, VideoRangeType.DOVIWithHDR10),
