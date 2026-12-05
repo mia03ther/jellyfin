@@ -652,6 +652,16 @@ namespace Emby.Server.Implementations.Session
 
                     try
                     {
+                        // The idle stop re-saves the session's last known position. If the user has
+                        // explicitly marked the item played since the session last checked in, that
+                        // position is stale: writing it back would resurrect the resume point and put
+                        // the item back into Continue Watching (issue #18851).
+                        if (IsIdleStopStale(session))
+                        {
+                            _logger.LogDebug("Session {0} went idle on an item that is already marked played, skipping idle stop", session.Id);
+                            continue;
+                        }
+
                         await OnPlaybackStopped(new PlaybackStopInfo
                         {
                             Item = session.NowPlayingItem,
@@ -671,6 +681,45 @@ namespace Emby.Server.Implementations.Session
             {
                 StopIdleCheckTimer();
             }
+        }
+
+        /// <summary>
+        /// Whether an idle stop for this session would resurrect a resume point the user has
+        /// already cleared by marking the item played. The session has not checked in for over
+        /// five minutes, so its last known position predates any explicit mark-played since then.
+        /// A re-watch in progress is unaffected: its progress reports already saved a position
+        /// greater than zero, so the item is not in the played-with-no-resume-point state.
+        /// </summary>
+        /// <param name="session">The idle session.</param>
+        /// <returns><c>true</c> when the idle stop must be skipped; otherwise, <c>false</c>.</returns>
+        private bool IsIdleStopStale(SessionInfo session)
+        {
+            if (session.NowPlayingItem is null || session.UserId.IsEmpty())
+            {
+                return false;
+            }
+
+            var user = _userManager.GetUserById(session.UserId);
+            if (user is null)
+            {
+                return false;
+            }
+
+            var libraryItem = GetNowPlayingItem(session, session.NowPlayingItem.Id);
+            if (libraryItem is null)
+            {
+                return false;
+            }
+
+            // Resolve the version actually played: the resume point lives on that item's rows.
+            var progressItem = GetProgressItem(libraryItem, session.PlayState?.MediaSourceId);
+            var userData = _userDataManager.GetUserDataBatch([progressItem], user)
+                .GetValueOrDefault(progressItem.Id);
+
+            // Played with no resume point means the user explicitly completed the item (e.g. marked
+            // it played from the dashboard) after the session last reported progress. A mid-progress
+            // stop report must not bring the old position back.
+            return userData is not null && userData.Played && userData.PlaybackPositionTicks == 0;
         }
 
         private async void CheckForInactiveSteams(object state)
